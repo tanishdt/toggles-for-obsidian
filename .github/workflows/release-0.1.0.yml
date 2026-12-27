@@ -1,0 +1,32 @@
+name: Publish Toggles for Obsidian 0.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0.1.0.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'tanishdt/toggles-for-obsidian'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify checked-in production release files
+        run: |
+          node --check main.js
+          node --test tests/*.test.js
+          node -e 'if (require("./manifest.json").version !== "0.1.0") process.exit(1)'
+          sha256sum -c <<'CHECKSUMS'
+          2aa8ac6fb08e9324edb703cca29a4c2179400bb3195e4865ff6e08f50eda9ff7  main.js
+          dd0156925284d3cc02ecc0e2559ce8b21db928667c1c38aab2fbd4db4ee07a3c  manifest.json
+          16ba8e3d1c8e9e3971c2cb417d5452348072a996a67a6182938a39bb7b287655  styles.css
+          CHECKSUMS
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view 0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh release create 0.1.0 main.js manifest.json styles.css --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Toggles for Obsidian 0.1.0" --latest --notes 'Initial release. Adds Notion-style toggle blocks and toggle headings via slash commands. Supports nested collapsible lists in Live Preview and Reading view. Includes the three install files for BRAT or manual installation. Source and production bundle verified by automated tests; native Obsidian, Canvas and mobile acceptance testing remain pending.'
