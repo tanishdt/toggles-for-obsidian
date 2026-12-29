@@ -1,0 +1,37 @@
+name: Publish Toggles for Obsidian 0.1.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0.1.1.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'tanishdt/toggles-for-obsidian'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify and test checked-in production release files
+        run: |
+          npm ci
+          npm test
+          node --check main.js
+          node -e 'if (require("./manifest.json").version !== "0.1.1") process.exit(1)'
+          sha256sum -c <<'CHECKSUMS'
+          63da092e2eaffedf6c222f4f03d52b5a30abfdad997a617569120b7bdc701482  main.js
+          b574ed93da5c7b544becd5c30281b6be14083190be6300e55a406fa4d150f526  manifest.json
+          7f920881bc09a7a5dd0442ed73ee6fe303676e0bac6f55b61b290fd0d85ab717  styles.css
+          CHECKSUMS
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view 0.1.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh release create 0.1.1 main.js manifest.json styles.css --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Toggles for Obsidian 0.1.1" --latest --notes 'Fixes nested toggle rendering in Reading view and adds Toggle plus H1–H6 Toggle to slash suggestions. Existing note markers continue to work. TypeBetter 2.5.7 provides optional custom-menu integration. Automated tests pass; native Obsidian acceptance remains pending.'

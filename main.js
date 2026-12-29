@@ -7,8 +7,9 @@ var __commonJS = (cb, mod) => function __require() {
 var require_core = __commonJS({
   "core.js"(exports2, module2) {
     "use strict";
-    var pattern = /^([\t ]*)[-*+]\s+\[!toggle(?:-h([123]))?\]\s*/i;
-    var commands2 = [{ key: "toggle", name: "Toggle", level: 0 }, ...[1, 2, 3].map((level) => ({ key: "toggle h" + level, name: "Toggle heading " + level, level }))];
+    var pattern = /^([\t ]*)[-*+]\s+\[!toggle(?:-h([1-6]))?\]\s*/i;
+    var readingPattern = /^\s*\[!toggle(?:-h([1-6]))?\]\s*/i;
+    var commands2 = [{ key: "toggle", name: "Toggle", level: 0 }, ...[1, 2, 3, 4, 5, 6].map((level) => ({ key: "toggle h" + level, name: "H" + level + " Toggle", level }))];
     function indent2(s) {
       let n = 0;
       for (const c of s.match(/^[\t ]*/)[0]) n = c === "	" ? n + 4 - n % 4 : n + 1;
@@ -32,13 +33,105 @@ var require_core = __commonJS({
       }
       return last > i ? { start: i, end: last } : null;
     }
+    function normalize(s) {
+      return s.toLowerCase().replace(/[-\s]+/g, "");
+    }
+    function aliases(c) {
+      return c.level ? [c.key, c.name, "toggle heading " + c.level, "heading " + c.level + " toggle", "h" + c.level + "toggle", "toggle" + c.level] : [c.key];
+    }
+    function suggestions2(query) {
+      const q = normalize(query);
+      return commands2.filter((c) => aliases(c).some((a) => normalize(a).startsWith(q)));
+    }
     function commandMatch2(line, ch) {
       const before = line.slice(0, ch);
-      const m = /^([\t ]*)(?:([-*+]\s+))?\/(toggle(?:[ -]h?[123]?)?|togg?l?e?|t?)?$/i.exec(before);
-      if (!m) return null;
-      return { start: m[1].length, end: ch, query: (m[3] || "").replace("-", " ").toLowerCase(), indent: m[1] };
+      const m = /^([\t ]*)(?:([-*+]\s+))?\/([a-z0-9 -]*)$/i.exec(before);
+      if (!m || line.slice(ch).trim() || !suggestions2(m[3]).length) return null;
+      return { start: m[1].length, end: ch, query: m[3].toLowerCase(), indent: m[1] };
     }
-    module2.exports = { parse: parse2, indent: indent2, marker: marker2, toggleRange, commands: commands2, commandMatch: commandMatch2 };
+    module2.exports = { parse: parse2, indent: indent2, marker: marker2, toggleRange, commands: commands2, commandMatch: commandMatch2, suggestions: suggestions2, readingPattern };
+  }
+});
+
+// reading.js
+var require_reading = __commonJS({
+  "reading.js"(exports2, module2) {
+    "use strict";
+    var { readingPattern } = require_core();
+    var blocks = /* @__PURE__ */ new Set(["UL", "OL", "P", "BLOCKQUOTE", "PRE", "DIV", "TABLE", "HR", "H1", "H2", "H3", "H4", "H5", "H6", "SECTION", "FIGURE", "DETAILS"]);
+    function isControl(n) {
+      return n.nodeType === 1 && (n.classList.contains("list-bullet") || n.classList.contains("list-collapse-indicator") || n.classList.contains("collapse-indicator"));
+    }
+    function isBlock(n) {
+      return n.nodeType === 1 && blocks.has(n.tagName);
+    }
+    function titleNodes(li) {
+      const nodes = Array.from(li.childNodes);
+      const first = nodes.find((n) => !isControl(n) && (n.nodeType !== 3 || n.textContent.trim()));
+      if (first?.nodeType === 1 && first.tagName === "P") {
+        return { lead: first, nodes: Array.from(first.childNodes).filter((n) => !isControl(n)) };
+      }
+      const inline = [];
+      for (const n of nodes) {
+        if (isControl(n)) continue;
+        if (isBlock(n)) break;
+        inline.push(n);
+      }
+      return { lead: li, nodes: inline };
+    }
+    function textNodes(nodes) {
+      const out = [];
+      function visit(n) {
+        if (n.nodeType === 3) out.push(n);
+        else if (n.nodeType === 1 && !isControl(n)) for (const child of n.childNodes) visit(child);
+      }
+      nodes.forEach(visit);
+      return out;
+    }
+    function renderOne(li) {
+      if (li.dataset.tfoProcessed || li.closest("pre,code")) return;
+      const { lead, nodes } = titleNodes(li);
+      const texts = textNodes(nodes);
+      const match = readingPattern.exec(texts.map((n) => n.textContent).join(""));
+      if (!match) return;
+      let remaining = match[0].length;
+      for (const n of texts) {
+        if (!remaining) break;
+        const count = Math.min(remaining, n.textContent.length);
+        n.textContent = n.textContent.slice(count);
+        remaining -= count;
+      }
+      const doc = li.ownerDocument;
+      const details = doc.createElement("details");
+      details.className = "tfo-details";
+      const summary = doc.createElement("summary");
+      summary.className = "tfo-reading-title tfo-level-" + Number(match[1] || 0);
+      const title = doc.createElement("span");
+      title.className = "tfo-title-text";
+      if (match[1]) {
+        title.setAttribute("role", "heading");
+        title.setAttribute("aria-level", match[1]);
+      }
+      const body = doc.createElement("div");
+      body.className = "tfo-content";
+      for (const n of nodes) title.appendChild(n);
+      if (lead !== li) lead.remove();
+      for (const n of Array.from(li.childNodes)) {
+        if (isControl(n)) n.remove();
+        else body.appendChild(n);
+      }
+      summary.appendChild(title);
+      details.append(summary, body);
+      li.classList.remove("is-collapsed");
+      li.classList.add("tfo-reading");
+      li.dataset.tfoProcessed = "1";
+      li.appendChild(details);
+    }
+    function renderReading2(el) {
+      const lis = [...el.matches?.("li") ? [el] : [], ...el.querySelectorAll("li")];
+      for (const li of lis) renderOne(li);
+    }
+    module2.exports = { renderReading: renderReading2 };
   }
 });
 
@@ -47,7 +140,8 @@ var { Plugin, EditorSuggest, editorLivePreviewField } = require("obsidian");
 var { RangeSetBuilder, Prec } = require("@codemirror/state");
 var { Decoration, EditorView, ViewPlugin, WidgetType, keymap } = require("@codemirror/view");
 var { foldEffect, unfoldEffect, foldedRanges, foldService, codeFolding } = require("@codemirror/language");
-var { parse, marker, commands, commandMatch, indent } = require_core();
+var { parse, marker, commands, commandMatch, suggestions, indent } = require_core();
+var { renderReading } = require_reading();
 function live(state) {
   return state.field(editorLivePreviewField, false) === true;
 }
@@ -152,59 +246,43 @@ function enter(view) {
   return true;
 }
 var Slash = class extends EditorSuggest {
+  constructor(app) {
+    super(app);
+    this.limit = 20;
+  }
   onTrigger(cursor, editor) {
-    const m = commandMatch(editor.getLine(cursor.line), cursor.ch);
+    const line = editor.getLine(cursor.line);
+    const m = commandMatch(line, cursor.ch);
+    if (m && /^\s*\/[^\s]*$/.test(line.slice(0, cursor.ch))) {
+      try {
+        const host = this.app.plugins?.getPlugin?.("typebetter") ?? this.app.plugins?.plugins?.typebetter;
+        if (host?.handlesTogglesSlash?.() === true) return null;
+      } catch {
+      }
+    }
     return m ? { start: { line: cursor.line, ch: m.start }, end: cursor, query: m.query } : null;
   }
   getSuggestions(ctx) {
-    return commands.filter((c) => c.key.startsWith(ctx.query) || c.name.toLowerCase().includes(ctx.query));
+    return suggestions(ctx.query);
   }
   renderSuggestion(c, el) {
-    el.createEl("div", { text: c.name, cls: "tfo-suggestion tfo-level-" + c.level });
+    el.createEl("div", { text: c.name, cls: "tfo-suggestion" });
   }
   selectSuggestion(c) {
     if (!this.context) return;
     const { editor, start, end } = this.context;
+    const typed = editor.getLine(start.line);
+    const m = commandMatch(typed, end.ch);
+    if (!m || m.start !== start.ch || !suggestions(m.query).some((s) => s.level === c.level)) return;
     const text = "- " + marker(c.level);
     editor.replaceRange(text, start, end);
     editor.setCursor({ line: start.line, ch: start.ch + text.length });
   }
 };
-function renderReading(el) {
-  const lis = Array.from(el.querySelectorAll("li"));
-  for (const li of lis) {
-    if (li.dataset.tfoProcessed) continue;
-    const lead = li.firstElementChild?.tagName === "P" ? li.firstElementChild : li;
-    const first = Array.from(lead.childNodes).find((n) => n.nodeType === 3 && n.textContent.trim());
-    if (!first) continue;
-    const m = /^\s*\[!toggle(?:-h([123]))?\]\s*/i.exec(first.textContent);
-    if (!m) continue;
-    first.textContent = first.textContent.slice(m[0].length);
-    li.dataset.tfoProcessed = "1";
-    li.classList.add("tfo-reading");
-    const details = document.createElement("details");
-    details.className = "tfo-details";
-    const summary = document.createElement("summary");
-    summary.className = "tfo-reading-title tfo-level-" + Number(m[1] || 0);
-    const body = document.createElement("div");
-    body.className = "tfo-content";
-    for (const bullet of Array.from(li.children).filter((c) => c.classList.contains("list-bullet"))) bullet.remove();
-    if (lead !== li) {
-      while (lead.firstChild) summary.appendChild(lead.firstChild);
-      lead.remove();
-      while (li.firstChild) body.appendChild(li.firstChild);
-    } else {
-      let contentStarted = false;
-      for (const node of Array.from(li.childNodes)) {
-        if (node.nodeType === 1 && /^(UL|OL|P|BLOCKQUOTE|PRE|DIV|TABLE|HR|H[1-6])$/.test(node.tagName)) contentStarted = true;
-        (contentStarted ? body : summary).appendChild(node);
-      }
-    }
-    details.append(summary, body);
-    li.appendChild(details);
-  }
-}
 module.exports = class TogglesPlugin extends Plugin {
+  getToggleSlashEntries() {
+    return commands.map((c) => ({ name: c.name, level: c.level, insert: "- " + marker(c.level) }));
+  }
   onload() {
     this.registerEditorSuggest(new Slash(this.app));
     this.registerEditorExtension([codeFolding(), editorView, foldService.of((state, from) => {

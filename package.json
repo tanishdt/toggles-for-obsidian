@@ -1,1 +1,18 @@
-{"name":"toggles-for-obsidian","version":"0.1.0","private":true,"scripts":{"build":"esbuild plugin.js --bundle --platform=node --format=cjs --external:obsidian --external:@codemirror/* --outfile=main.js","test":"node --test tests/*.test.js"},"devDependencies":{"esbuild":"^0.25.0","obsidian":"latest","@codemirror/state":"^6.5.0","@codemirror/view":"^6.36.0","@codemirror/language":"^6.10.0"}}
+{
+  "name": "toggles-for-obsidian",
+  "version": "0.1.1",
+  "private": true,
+  "scripts": {
+    "build": "esbuild plugin.js --bundle --platform=node --format=cjs --external:obsidian --external:@codemirror/* --outfile=main.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "@codemirror/language": "^6.10.0",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.36.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.1.0",
+    "markdown-it": "^14.1.0",
+    "obsidian": "latest"
+  }
+}
